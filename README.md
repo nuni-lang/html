@@ -29,9 +29,8 @@ elements in it.
 
 All of it: `nuni doc Html`, `nuni doc Html.Attributes` and `nuni doc Html.Parser`.
 
-## Where it is made
+## Status
 
-This repository is written from [`packages/html`](https://github.com/nuni-lang/nuni/tree/master/packages/html) of nuni, where its issues and
-changes belong. nuni is an alpha version, so both may change.
+nuni is an alpha version, so both the language and this package may change.
 
-The cases in `tests/browsers` are from [html5lib-tests](https://github.com/html5lib/html5lib-tests), under their own licence. It is under the [MIT licence](LICENSE-MIT) or the [Apache License 2.0](LICENSE-APACHE), as you like.
+It is under the [MIT licence](LICENSE-MIT) or the [Apache License 2.0](LICENSE-APACHE), as you like.

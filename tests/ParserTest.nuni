@@ -1,4 +1,4 @@
-module ParserTest exposing (browsers, finding, reading, writing)
+module ParserTest exposing (anything, browsers, finding, reading, writing)
 
 import Cases
 import Expect
@@ -16,8 +16,8 @@ browsers : Test
 browsers =
     task "the trees are those of browsers" <|
         do
-            names <- File.list folder |> Task.mapError File.errorToString
-            files <- names |> List.filter (String.endsWith ".dat") |> List.map (\name -> File.read (Path.join name folder)) |> Task.sequence |> Task.mapError File.errorToString
+            paths <- File.list folder |> Task.mapError File.errorToString
+            files <- paths |> List.filter (\path -> Path.extension path == Just "dat") |> List.map File.read |> Task.sequence |> Task.mapError File.errorToString
             let
                 all =
                     List.concatMap Cases.cases files |> List.filter (\one -> not one.withScripts && not (String.contains "<selectedcontent>" one.source))
@@ -25,6 +25,37 @@ browsers =
                 wrong =
                     List.filter (\one -> Cases.show one /= one.expected) all
             Task.succeed (Expect.equal ( 1955, [] ) ( List.length all, List.map .source wrong ))
+
+
+{-| Pieces of those cases in any order: there is a tree of whatever comes, and what it is written as.
+-}
+anything : Test
+anything =
+    task "anything gives a tree" <|
+        do
+            paths <- File.list folder |> Task.mapError File.errorToString
+            files <- paths |> List.filter (\path -> Path.extension path == Just "dat") |> List.map File.read |> Task.sequence |> Task.mapError File.errorToString
+            let
+                pieces =
+                    List.concatMap Cases.cases files |> List.concatMap (\one -> String.split "<" one.source |> List.map ((++) "<"))
+
+                -- The same pieces each time.
+                next n =
+                    modBy 2147483647 (n * 48271)
+
+                mixed count n text =
+                    if count == 0 then
+                        text
+
+                    else
+                        mixed (count - 1) (next n) (text ++ Maybe.withDefault "" (List.get (modBy (List.length pieces) n) pieces))
+
+                sources =
+                    List.range 1 3000 |> List.map (\i -> mixed (2 + modBy 40 i) (next (i * 7919)) "")
+
+                size source =
+                    String.length (Parser.text (Parser.page source)) + List.length (Parser.fragment source)
+            Task.succeed (Expect.equal True (List.sum (List.map size sources) > 0))
 
 
 folder : Path.Path

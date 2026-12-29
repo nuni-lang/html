@@ -4,7 +4,7 @@ module Html.Parser exposing
     , select, Selector, tag, class, id, has, value, inside, childOf
     )
 
-{-| Reads HTML as browsers do, wrong or not, and finds what is wanted in it:
+{-| Reads HTML and finds elements in it.
 
     import Html.Parser as Parser exposing (childOf, class, tag)
 
@@ -14,8 +14,8 @@ module Html.Parser exposing
             |> Parser.select [ tag "h2", childOf [ tag "article", class "story" ] ]
             |> List.map Parser.text
 
-The standard says what every text means as HTML, so reading never fails. End tags that were left out, or what is out of place in a table, give
-the tree a browser has.
+Reading always returns a tree. It follows the HTML rules for missing end tags and misplaced table content.
+It does not report parse errors or their positions.
 
 
 # Reading
@@ -40,8 +40,8 @@ import Html.Writing as Writing
 import Set exposing (Set)
 
 
-{-| Names of elements and attributes are in small letters, but for some of SVG, such as `foreignObject` and `viewBox`. No name is there
-twice in an element.
+{-| Names of elements and attributes are in small letters, except for some in SVG and MathML, such as `viewBox` and `definitionURL`. No name is there
+twice in an element. The tree omits the doctype and namespaces. Processing instructions appear as comments.
 -}
 type Node
     = Element String (List ( String, String )) (List Node)
@@ -51,7 +51,8 @@ type Node
 
 {-| A whole page: its element `html`, which always has a `head` and a `body`, or a `frameset` in very old ones. Elements are at most some 500 deep.
 
-It is read as if there were no scripts, so what is in `noscript` is there.
+It is read as if there were no scripts, so what is in `noscript` is there. The selected option is not copied into
+`selectedcontent`. Only the last 100 formatting elements in a block can carry over to the next block.
 
 -}
 page : String -> Node
@@ -66,7 +67,7 @@ page source =
         |> Maybe.withDefault (Element "html" [] [])
 
 
-{-| A part of a page, such as what someone wrote with an editor. It can be of any kind, also rows of a table.
+{-| A part of a page, such as what someone wrote with an editor. It is read inside a `template`, which can also hold table rows.
 -}
 fragment : String -> List Node
 fragment source =
@@ -115,16 +116,17 @@ nodeOf tree number =
 
 
 {-| To put it in a page of one's own. **It is not made safe by it:** scripts in it stay scripts.
+Written markup can parse differently. For instance, `plaintext` treats closing tags as text.
 -}
 toHtml : Node -> Html
 toHtml =
-    written False
+    written Html
 
 
 {-| In SVG and MathML every element has an end, and no text is raw.
 -}
-written : Bool -> Node -> Html
-written isForeign node =
+written : Space -> Node -> Html
+written space node =
     case node of
         Text words ->
             Html.text words
@@ -137,17 +139,40 @@ written isForeign node =
                 given =
                     List.map (\( key, content ) -> Writing.Attribute key content) attributes
 
-                inForeign =
-                    name == "svg" || name == "math" || isForeign && not (List.member name [ "foreignObject", "desc", "title", "annotation-xml" ])
+                here =
+                    if space /= Html then
+                        space
+
+                    else if name == "svg" then
+                        Svg
+
+                    else if name == "math" then
+                        MathMl
+
+                    else
+                        Html
             in
-            if not isForeign && List.isEmpty children && Set.member name voids then
+            if here /= Html then
+                Html.element name given (List.map (foreignChild here name (Tree.takesHtmlOf here name attributes)) children)
+
+            else if List.isEmpty children && Set.member name voids then
                 Writing.Void name given
 
-            else if not isForeign && Set.member name raws then
+            else if Set.member name raws then
                 Html.element name given (List.map rawly children)
 
             else
-                Html.element name given (List.map (written inForeign) children)
+                Html.element name given (List.map (written Html) children)
+
+
+foreignChild : Space -> String -> Bool -> Node -> Html
+foreignChild space parent takesHtml child =
+    case child of
+        Element name _ _ ->
+            written (if Tree.takesStart space parent takesHtml name then Html else space) child
+
+        _ ->
+            written space child
 
 
 rawly : Node -> Html
@@ -157,7 +182,7 @@ rawly node =
             Html.raw words
 
         _ ->
-            written False node
+            written Html node
 
 
 voids : Set String
@@ -276,14 +301,18 @@ tag wanted =
     Selector (\_ name _ -> name == wanted)
 
 
-{-| One that has a class, maybe among others.
+{-| One that has a class, maybe among others. Only ASCII whitespace separates classes.
 -}
 class : String -> Selector
 class wanted =
-    Selector
-        (\_ _ attributes ->
-            List.any (\( key, given ) -> key == "class" && String.contains wanted given && List.member wanted (String.words given)) attributes
-        )
+    let
+        separate c =
+            if c == '\t' || c == '\n' || c == '\u{000C}' || c == '\u{000D}' then ' ' else c
+
+        hasClass ( key, given ) =
+            key == "class" && String.contains wanted given && List.member wanted (String.split " " (String.map separate given))
+    in
+    Selector (\_ _ attributes -> wanted /= "" && List.any hasClass attributes)
 
 
 {-| -}

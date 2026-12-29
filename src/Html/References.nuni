@@ -71,8 +71,13 @@ reference inAttribute source at =
         if end == at then
             ( "&", at )
 
-        else if Bytes.get end source == Just 59 && Dict.member name names then
-            ( Dict.get name names |> Maybe.withDefault "", end + 1 )
+        else if end - at <= longest && Bytes.get end source == Just 59 then
+            case Dict.get name names of
+                Just value ->
+                    ( value, end + 1 )
+
+                Nothing ->
+                    unfinished inAttribute source at end (String.left 6 name)
 
         else
             unfinished inAttribute source at end (String.left 6 name)

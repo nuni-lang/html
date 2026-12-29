@@ -23,7 +23,7 @@ module Html exposing
     comment { author, words } =
         Html.li [] [ Html.b [] [ text author ], text (": " ++ words) ]
 
-All text is escaped, so what a visitor wrote stays text. `Http.html` sends what `document` makes.
+`text` escapes markup. Use `raw` only for trusted HTML. `Http.html` sends what `document` makes.
 
 @docs Html, Attribute, text, document, toString
 

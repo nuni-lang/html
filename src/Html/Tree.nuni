@@ -1,4 +1,4 @@
-module Html.Tree exposing (Entry, Kind(..), Space(..), Tree, document, get, inside)
+module Html.Tree exposing (Entry, Kind(..), Space(..), Tree, document, get, inside, takesHtmlOf, takesStart)
 
 {-| The tree of what HTML says, as browsers make it: "13.2.6 Tree construction" of the standard, without scripts, and so with what is in
 `noscript`. The names here are close to the standard's, to read them side by side.
@@ -197,8 +197,11 @@ bytesOf source =
 run : Bytes -> Int -> State -> Tree
 run source at state =
     let
+        current =
+            adjusted state
+
         isForeign =
-            case adjusted state of
+            case current of
                 Just open ->
                     open.space /= Html
 
@@ -217,16 +220,16 @@ run source at state =
     in
     case wanted of
         Eof ->
-            (process Eof ready).tree
+            (processAt current Eof ready).tree
 
         Text "" ->
             run source after ready
 
         End _ ->
-            run source after (process wanted (if ready.reading == Markup then ready else { ready | reading = Markup }))
+            run source after (processAt current wanted (if ready.reading == Markup then ready else { ready | reading = Markup }))
 
         _ ->
-            run source after (process wanted ready)
+            run source after (processAt current wanted ready)
 
 
 withoutLine : Token -> Token
@@ -372,7 +375,7 @@ endsScope open =
             isSvgWithHtml open.name
 
         MathMl ->
-            isMathText open || open.name == "annotation-xml"
+            isMathText open.space open.name || open.name == "annotation-xml"
 
 
 isSpecial : Open -> Bool
@@ -389,9 +392,9 @@ isSvgWithHtml name =
     name == "foreignObject" || name == "desc" || name == "title"
 
 
-isMathText : Open -> Bool
-isMathText open =
-    open.space == MathMl && List.member open.name [ "mi", "mo", "mn", "ms", "mtext" ]
+isMathText : Space -> String -> Bool
+isMathText space name =
+    space == MathMl && List.member name [ "mi", "mo", "mn", "ms", "mtext" ]
 
 
 takesHtmlOf : Space -> String -> Attributes -> Bool
@@ -510,7 +513,12 @@ attach : ( Int, Int ) -> Int -> Tree -> Tree
 attach ( parent, before ) id tree =
     tree
         |> List.update id (\entry -> { entry | parent = parent })
-        |> List.update parent (\entry -> { entry | children = insertBefore before id entry.children })
+        |> addChild parent before id
+
+
+addChild : Int -> Int -> Int -> Tree -> Tree
+addChild parent before id =
+    List.update parent (\entry -> { entry | children = insertBefore before id entry.children })
 
 
 {-| At the end if `before` is not there. A gap is used again.
@@ -530,6 +538,9 @@ insertBefore before id all =
     in
     if List.get (at - 1) all == Just gap then
         List.set (at - 1) id all
+
+    else if at == length then
+        List.push id all
 
     else
         shiftIn id at all
@@ -599,12 +610,12 @@ detach id tree =
 {-| A node for a place. Its number is the last.
 -}
 add : ( Int, Int ) -> Kind -> State -> State
-add where_ kind state =
+add ( parent, before ) kind state =
     let
         id =
             List.length state.tree
     in
-    { state | tree = List.push { kind = kind, parent = -1, children = [] } state.tree |> attach where_ id }
+    { state | tree = List.push { kind = kind, parent = parent, children = [] } state.tree |> addChild parent before id }
 
 
 insertText : String -> State -> State
@@ -673,11 +684,7 @@ insertElement : Space -> String -> Attributes -> State -> State
 insertElement space name attributes full =
     let
         state =
-            if List.length full.stack >= deepest then
-                popInnermost full
-
-            else
-                full
+            makeRoom full
 
         added =
             add (place (List.last state.stack) state) (Element space name attributes) state
@@ -689,9 +696,12 @@ insertElement space name attributes full =
 
 {-| A template has its mode beside the stack.
 -}
-popInnermost : State -> State
-popInnermost state =
-    if Maybe.withDefault False (Maybe.map (isHtml "template") (List.last state.stack)) then
+makeRoom : State -> State
+makeRoom state =
+    if List.length state.stack < deepest then
+        state
+
+    else if Maybe.withDefault False (Maybe.map (isHtml "template") (List.last state.stack)) then
         pop { state | templates = withoutLast state.templates }
 
     else
@@ -706,8 +716,12 @@ insertHtml =
 {-| One that holds nothing.
 -}
 insertVoid : String -> Attributes -> State -> State
-insertVoid name attributes state =
-    insertHtml name attributes state |> pop
+insertVoid name attributes full =
+    let
+        state =
+            makeRoom full
+    in
+    add (place (List.last state.stack) state) (Element Html name attributes) state
 
 
 {-| One whose text is read by other rules.
@@ -1125,7 +1139,14 @@ betweenThem count at i block last bookmark state =
 
 process : Token -> State -> State
 process token state =
-    case adjusted state of
+    processAt (adjusted state) token state
+
+
+{-| Reading a token leaves the stack alone. Only look up the current element again when reprocessing it.
+-}
+processAt : Maybe Open -> Token -> State -> State
+processAt current token state =
+    case current of
         Nothing ->
             inMode state.mode token state
 
@@ -1146,24 +1167,22 @@ takes open token =
             True
 
         Text _ ->
-            open.takesHtml || isMathText open
+            open.takesHtml || isMathText open.space open.name
 
         Start name _ _ ->
-            open.takesHtml
-                || isMathText open
-                && name
-                /= "mglyph"
-                && name
-                /= "malignmark"
-                || name
-                == "svg"
-                && open.space
-                == MathMl
-                && open.name
-                == "annotation-xml"
+            takesStart open.space open.name open.takesHtml name
 
         _ ->
             False
+
+
+{-| The rules at a boundary between HTML and foreign content also determine which children need end tags when written.
+-}
+takesStart : Space -> String -> Bool -> String -> Bool
+takesStart space parent takesHtml name =
+    takesHtml
+        || (isMathText space parent && name /= "mglyph" && name /= "malignmark")
+        || (name == "svg" && space == MathMl && parent == "annotation-xml")
 
 
 inMode : Mode -> Token -> State -> State
@@ -1335,7 +1354,7 @@ trimmed text =
 
 isBlank : Char -> Bool
 isBlank c =
-    c == ' ' || c == '\n' || c == '\t' || c == '\u{000C}'
+    c == ' ' || c == '\n' || c == '\t' || c == '\u{000C}' || c == '\u{000D}'
 
 
 
@@ -1532,7 +1551,7 @@ inHead token state =
                     { inserted | mode = InNoscript }
 
                 "script" ->
-                    insertRaw Script name attributes state
+                    insertRaw (Script name) name attributes state
 
                 "template" ->
                     let
@@ -2787,7 +2806,7 @@ backToHtml token state =
         leave given =
             case List.last given.stack of
                 Just open ->
-                    if open.space == Html || open.takesHtml || isMathText open then
+                    if open.space == Html || open.takesHtml || isMathText open.space open.name then
                         given
 
                     else

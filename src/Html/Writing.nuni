@@ -66,36 +66,44 @@ write html out =
 
         Element name attributes children ->
             List.foldl write (opened name attributes out |> firstLine name children) children
-                ++ bytes "</"
-                ++ bytes name
-                ++ bytes ">"
+                |> put "</"
+                |> put name
+                |> put ">"
 
         Void name attributes ->
             opened name attributes out
 
         Raw content ->
-            out ++ bytes content
+            put content out
 
 
 {-| Browsers drop a line break at the start of these, so one that is meant needs another before it.
 -}
 firstLine : String -> List Html -> Bytes -> Bytes
 firstLine name children out =
-    case children of
-        (Text content) :: _ ->
-            if (name == "pre" || name == "textarea" || name == "listing") && String.startsWith "\n" content then
-                out ++ bytes "\n"
+    if (name == "pre" || name == "textarea" || name == "listing") && startsWithLine children then
+        put "\n" out
 
-            else
-                out
+    else
+        out
+
+
+startsWithLine : List Html -> Bool
+startsWithLine children =
+    case children of
+        (Text "") :: rest | (Raw "") :: rest ->
+            startsWithLine rest
+
+        (Text content) :: _ | (Raw content) :: _ ->
+            String.startsWith "\n" content
 
         _ ->
-            out
+            False
 
 
 opened : String -> List Attribute -> Bytes -> Bytes
 opened name attributes out =
-    written attributes "" "" (out ++ bytes "<" ++ bytes name) ++ bytes ">"
+    out |> put "<" |> put name |> written attributes "" "" |> put ">"
 
 
 written : List Attribute -> String -> String -> Bytes -> Bytes
@@ -108,7 +116,7 @@ written attributes classes styles out =
             written rest classes styles (attribute name value out)
 
         (Flag name) :: rest ->
-            written rest classes styles (out ++ bytes " " ++ bytes name)
+            written rest classes styles (out |> put " " |> put name)
 
         (Class name) :: rest ->
             written rest (joined " " classes name) styles out
@@ -143,7 +151,14 @@ unlessEmpty name value out =
 
 attribute : String -> String -> Bytes -> Bytes
 attribute name value out =
-    escaped value (out ++ bytes " " ++ bytes name ++ bytes "=\"") ++ bytes "\""
+    out |> put " " |> put name |> put "=\"" |> escaped value |> put "\""
+
+
+{-| Append directly to the output, including when several small pieces follow each other.
+-}
+put : String -> Bytes -> Bytes
+put piece out =
+    out ++ bytes piece
 
 
 bytes : String -> Bytes
@@ -158,7 +173,7 @@ escaped content out =
 
 escapedFrom : Int -> Bytes -> Bytes -> Bytes
 escapedFrom start content out =
-    case Bytes.indexOfAny (bytes "&<>\"'") start content of
+    case Bytes.indexOfAny (bytes "&<>\"'\u{000D}") start content of
         Nothing ->
             if start == 0 then
                 out ++ content
@@ -167,12 +182,16 @@ escapedFrom start content out =
                 out ++ Bytes.slice start (Bytes.width content) content
 
         Just at ->
-            escapedFrom (at + 1) content (out ++ Bytes.slice start at content ++ entity (Bytes.get at content))
+            escapedFrom (at + 1) content ((out ++ Bytes.slice start at content) ++ entity (Bytes.get at content))
 
 
 entity : Maybe Int -> Bytes
 entity byte =
     case byte of
+        Just 13 ->
+            -- A literal carriage return would be read back as a line feed.
+            bytes "&#13;"
+
         Just 38 ->
             bytes "&amp;"
 

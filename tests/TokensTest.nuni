@@ -23,9 +23,13 @@ tokens =
             text <- File.read (Path.from "tests/tokens.json") |> Task.mapError File.errorToString
             cases <- Json.decode text |> Result.mapError Json.errorToString |> Task.fromResult
             let
+                -- The remaining domjs.test case starts in script data with a different last tag.
+                allCases =
+                    { file = "domjs.test", source = "</XMP>", state = "Script", last = "xmp", expected = "E xmp" } :: cases
+
                 wrong =
-                    List.filter (\one -> found one /= one.expected) cases
-            Task.succeed (Expect.equal ( 7041, [] ) ( List.length cases, List.map (\one -> ( one.file ++ " " ++ one.state, one.source, found one )) wrong ))
+                    List.filter (\one -> found one /= one.expected) allCases
+            Task.succeed (Expect.equal ( 7042, [] ) ( List.length allCases, List.map (\one -> ( one.file ++ " " ++ one.state, one.source, found one )) wrong ))
 
 
 {-| A line for each token: `S` starts an element, with its attributes in order, `E` ends one, `T` is a text, `C` a comment, `D` a doctype and `PI` an instruction.
@@ -48,7 +52,7 @@ found { source, last, state } =
                     Raw last
 
                 "Script" ->
-                    Script
+                    Script last
 
                 "PLAINTEXT" ->
                     Plain

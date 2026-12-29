@@ -18,6 +18,8 @@ texts =
         , is "can be long" (text (String.repeat 100 "0123456789<")) (String.repeat 100 "0123456789&lt;")
         , is "is not escaped if raw" (Html.div [] [ Html.raw "<b>x</b>", Html.empty ]) "<div><b>x</b></div>"
         , is "keeps a line break at the start" (Html.pre [] [ text "\na" ]) "<pre>\n\na</pre>"
+        , is "keeps a line break after empty children" (Html.pre [] [ Html.empty, text "", text "\n" ]) "<pre>\n\n</pre>"
+        , is "keeps a carriage return in text and attributes" (Html.p [ Attr.title "\u{000D}" ] [ text "\u{000D}\n" ]) "<p title=\"&#13;\">&#13;\n</p>"
         , is "needs no other one" (Html.pre [] [ text "a\n" ]) "<pre>a\n</pre>"
         ]
 

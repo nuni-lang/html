@@ -84,6 +84,12 @@ reading =
                     |> Expect.equal [ Element "td" [] [ Text "1" ], Element "td" [] [ Text "2" ] ]
         , test "line breaks of Windows are one" <|
             \_ -> Parser.fragment "a\u{000D}\nb\u{000D}c" |> Expect.equal [ Text "a\nb\nc" ]
+        , test "a longer name is not the longest reference" <|
+            \_ ->
+                Parser.fragment "&CounterClockwiseContourIntegral;&CounterClockwiseContourIntegralx;"
+                    |> Expect.equal [ Text "∳&CounterClockwiseContourIntegralx;" ]
+        , test "a carriage return from a reference is white space before the document" <|
+            \_ -> Parser.page "&#13;x" |> Expect.equal (Parser.page "x")
         , test "text is all of it" <|
             \_ -> Parser.fragment "<p>a <b>b <i>c</i></b><!--x--> d</p>" |> List.map Parser.text |> Expect.equal [ "a b c d" ]
         , test "it is not deeper than 512" <|
@@ -160,6 +166,16 @@ finding =
         , is "directly in another" [ tag "h2", childOf [ tag "article", class "story" ] ] [ "One", "Three" ]
         , is "in one that is in another" [ tag "a", inside [ tag "p", inside [ tag "nav" ] ] ] [ "B" ]
         , is "the other way round" [ tag "a", inside [ tag "nav", inside [ tag "p" ] ] ] []
+        , test "only HTML spaces separate classes" <|
+            \_ ->
+                let
+                    page =
+                        Parser.page "<i class='a&nbsp;b'>one</i><i class='a&#11;b'>two</i><i class='a&#13;b'>three</i><i class=' a '>four</i>"
+
+                    matches wanted =
+                        Parser.select [ class wanted ] page |> List.map Parser.text
+                in
+                List.map matches [ "a", "a\u{00A0}b", "" ] |> Expect.equal [ [ "three", "four" ], [ "one" ], [] ]
         , test "an attribute" <|
             \_ ->
                 Parser.select [ tag "a" ] sample
@@ -187,6 +203,17 @@ writing =
         , same "<style>a > b { }</style><textarea>\n\nx</textarea>"
         , same "<svg viewBox=\"0 0 1 1\"><style>a &gt; b</style><path d=\"M0\"></path><foreignObject><br></foreignObject></svg>"
         , same "<a href=\"javascript:x\">not made safe</a>"
+        , same "<math><mi><br><style>x & y</style></mi></math>"
+        , same "<math><annotation-xml><style>&lt;</style></annotation-xml></math>"
+        , same "<math><annotation-xml encoding=\"text/html\"><br></annotation-xml></math>"
+        , same "<math><mi><mglyph><style>&lt;</style></mglyph></mi></math>"
+        , test "carriage returns survive a round trip" <|
+            \_ ->
+                let
+                    nodes =
+                        Parser.fragment "<textarea title='&#13;'>&#13;</textarea>"
+                in
+                nodes |> List.map (Parser.toHtml >> Html.toString) |> String.concat |> Parser.fragment |> Expect.equal nodes
         , test "a comment cannot end early" <|
             \_ -> Parser.toHtml (Comment "--><b>") |> Html.toString |> Expect.equal "<!----&gt;<b>-->"
         ]

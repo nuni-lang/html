@@ -35,7 +35,7 @@ type Reading
     = Markup
     | WithReferences String
     | Raw String
-    | Script
+    | Script String
     | Plain
 
 
@@ -69,8 +69,8 @@ next reading isForeign source at =
             Raw name ->
                 upToTag name source at (endOf name source at) Bytes.toStringLossy
 
-            Script ->
-                upToTag "script" source at (endOfScript Normal source at) Bytes.toStringLossy
+            Script name ->
+                upToTag name source at (endOfScript name Normal source at) Bytes.toStringLossy
 
             Plain ->
                 ( Text (withoutNull (Bytes.toStringLossy (Bytes.slice at end source))), end )
@@ -132,8 +132,8 @@ type Commented
 
 {-| In a script, `<!--` hides the end tags of scripts that begin in it.
 -}
-endOfScript : Commented -> Bytes -> Int -> Int
-endOfScript commented source at =
+endOfScript : String -> Commented -> Bytes -> Int -> Int
+endOfScript name commented source at =
     let
         is word i =
             isWord word source i
@@ -145,39 +145,39 @@ endOfScript commented source at =
         Just found ->
             if Bytes.get found source == Just 45 then
                 if is "-->" found then
-                    endOfScript Normal source (found + 3)
+                    endOfScript name Normal source (found + 3)
 
                 else
-                    endOfScript commented source (found + 1)
+                    endOfScript name commented source (found + 1)
 
             else
                 case commented of
                     Normal ->
                         if is "<!--" found then
-                            endOfScript InComment source (found + 2)
+                            endOfScript name InComment source (found + 2)
 
-                        else if is "</" found && isTag "script" source (found + 2) then
+                        else if name /= "" && is "</" found && isTag name source (found + 2) then
                             found
 
                         else
-                            endOfScript Normal source (found + 1)
+                            endOfScript name Normal source (found + 1)
 
                     InComment ->
-                        if is "</" found && isTag "script" source (found + 2) then
+                        if name /= "" && is "</" found && isTag name source (found + 2) then
                             found
 
                         else if isTag "script" source (found + 1) then
-                            endOfScript InScript source (found + 1)
+                            endOfScript name InScript source (found + 1)
 
                         else
-                            endOfScript InComment source (found + 1)
+                            endOfScript name InComment source (found + 1)
 
                     InScript ->
                         if is "</" found && isTag "script" source (found + 2) then
-                            endOfScript InComment source (found + 1)
+                            endOfScript name InComment source (found + 1)
 
                         else
-                            endOfScript InScript source (found + 1)
+                            endOfScript name InScript source (found + 1)
 
 
 {-| What begins with a `<`, which is before `at`.

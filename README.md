@@ -1,6 +1,6 @@
 # nuni/html
 
-Pages as values, written as in Elm, and a reader of HTML that does what browsers do, in [nuni](https://github.com/nuni-lang/nuni).
+Pages as values, written as in Elm, and an HTML reader, in [nuni](https://github.com/nuni-lang/nuni).
 
 ```sh
 nuni add github.com/nuni-lang/html
@@ -24,8 +24,13 @@ comments all =
         (List.map (\{ author, words } -> Html.li [] [ Html.b [] [ text author ], text (": " ++ words) ]) all)
 ```
 
-All text is escaped, so what a visitor wrote stays text. `Html.Parser` reads any HTML into the tree that browsers make of it, and finds
-elements in it.
+Use `Html.text` for ordinary text and `Html.Attributes` for attribute values. They escape markup.
+
+`Html.Parser.page` reads the whole input with scripting disabled. It returns the `html` element, dropping the doctype
+and comments outside it. `fragment` uses a template context. Neither reports parse errors or positions. The reader
+limits nesting to about 512 levels and omits the browser's copy of an option into `selectedcontent`.
+`toHtml` preserves scripts. It neither sanitizes the tree nor guarantees a round trip for arbitrary markup.
+For example, a `plaintext` element consumes the rest of the input, including any closing tags.
 
 All of it: `nuni doc Html`, `nuni doc Html.Attributes` and `nuni doc Html.Parser`.
 

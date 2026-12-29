@@ -1,0 +1,106 @@
+module TokensTest exposing (tokens)
+
+import Bytes
+import Expect
+import File
+import Html.Tokens as Tokens exposing (Reading(..), Token(..))
+import Json
+import Path
+import Task
+import Test exposing (Test, task)
+
+
+type alias Case =
+    { file : String, source : String, last : String, state : String, expected : String }
+
+
+{-| The cases for tags and texts alone, of <https://github.com/html5lib/html5lib-tests>: `found` says how they are written.
+-}
+tokens : Test
+tokens =
+    task "the tokens are those of browsers" <|
+        do
+            text <- File.read (Path.from "tests/tokens.json") |> Task.mapError File.errorToString
+            cases <- Json.decode text |> Result.mapError Json.errorToString |> Task.fromResult
+            let
+                wrong =
+                    List.filter (\one -> found one /= one.expected) cases
+            Task.succeed (Expect.equal ( 7041, [] ) ( List.length cases, List.map (\one -> ( one.file ++ " " ++ one.state, one.source, found one )) wrong ))
+
+
+{-| A line for each token: `S` starts an element, with its attributes in order, `E` ends one, `T` is a text, `C` a comment, `D` a doctype and `PI` an instruction.
+-}
+found : Case -> String
+found { source, last, state } =
+    let
+        clean =
+            source |> String.replace "\u{000D}\n" "\n" |> String.replace "\u{000D}" "\n"
+
+        whole =
+            Bytes.fromString (if state == "CDATA" then "<![CDATA[" ++ clean else clean)
+
+        reading =
+            case state of
+                "RCDATA" ->
+                    WithReferences last
+
+                "RAWTEXT" ->
+                    Raw last
+
+                "Script" ->
+                    Script
+
+                "PLAINTEXT" ->
+                    Plain
+
+                _ ->
+                    Markup
+    in
+    all reading (state == "CDATA") whole 0 []
+
+
+all : Reading -> Bool -> Bytes.Bytes -> Int -> List ( String, String ) -> String
+all reading isForeign source at before =
+    let
+        ( token, after ) =
+            Tokens.next reading isForeign source at
+    in
+    case token of
+        Eof ->
+            before |> List.reverse |> List.map (\( kind, text ) -> kind ++ " " ++ text) |> String.join "\n"
+
+        Text "" ->
+            all reading isForeign source after before
+
+        Text text ->
+            case before of
+                ( "T", first ) :: rest ->
+                    all reading isForeign source after (( "T", first ++ text ) :: rest)
+
+                _ ->
+                    all reading isForeign source after (( "T", text ) :: before)
+
+        Start name attributes isClosed ->
+            all reading
+                isForeign
+                source
+                after
+                (( "S", name ++ String.concat (attributes |> List.sort |> List.map (\( key, value ) -> " " ++ key ++ "=" ++ value ++ ";")) ++ (if isClosed then "/" else "") )
+                    :: before
+                )
+
+        End name ->
+            all Markup isForeign source after (( "E", name ) :: before)
+
+        Comment text ->
+            all reading isForeign source after (( "C", text ) :: before)
+
+        Instruction target text ->
+            all reading isForeign source after (( "PI", target ++ " " ++ text ) :: before)
+
+        Doctype { name, public, system, isBroken } ->
+            all reading
+                isForeign
+                source
+                after
+                (( "D", name ++ "|" ++ Maybe.withDefault "-" public ++ "|" ++ Maybe.withDefault "-" system ++ "|" ++ (if isBroken then "broken" else "ok") ) :: before)

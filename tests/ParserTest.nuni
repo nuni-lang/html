@@ -91,6 +91,13 @@ reading =
                 Parser.page (String.repeat 100000 "<div>" ++ "x")
                     |> depth
                     |> Expect.equal 513
+        , test "templates that are too deep are closed with their mode" <|
+            \_ ->
+                Parser.page (String.repeat 1000 "<template>" ++ String.repeat 1000 "</template>" ++ "<tr><p>x")
+                    |> Parser.toHtml
+                    |> Html.toString
+                    |> String.right 28
+                    |> Expect.equal "<body><p>x</p></body></html>"
         , test "text made to take all time does not" <|
             \_ ->
                 [ String.repeat 20000 "<b><p>"
@@ -100,6 +107,7 @@ reading =
                 , "<p " ++ (List.range 1 50000 |> List.map (\i -> "a" ++ String.fromInt i ++ " ") |> String.concat) ++ ">"
                 , String.repeat 100000 "<"
                 , String.repeat 100000 "a<b"
+                , String.repeat 100000 "<template>"
                 , String.repeat 50000 "&"
                 , String.repeat 50000 "<!--"
                 , "<script>" ++ String.repeat 50000 "<!--<script>"

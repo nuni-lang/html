@@ -674,7 +674,7 @@ insertElement space name attributes full =
     let
         state =
             if List.length full.stack >= deepest then
-                pop full
+                popInnermost full
 
             else
                 full
@@ -685,6 +685,17 @@ insertElement space name attributes full =
     { added
         | stack = List.push { id = List.length state.tree, space = space, name = name, takesHtml = takesHtmlOf space name attributes } added.stack
     }
+
+
+{-| A template has its mode beside the stack.
+-}
+popInnermost : State -> State
+popInnermost state =
+    if Maybe.withDefault False (Maybe.map (isHtml "template") (List.last state.stack)) then
+        pop { state | templates = withoutLast state.templates }
+
+    else
+        pop state
 
 
 insertHtml : String -> Attributes -> State -> State
@@ -1540,7 +1551,7 @@ inHead token state =
                         inserted =
                             insertHtml name attributes (mark state)
                     in
-                    { inserted | framesOk = False, mode = InTemplate, templates = List.push InTemplate state.templates }
+                    { inserted | framesOk = False, mode = InTemplate, templates = List.push InTemplate inserted.templates }
 
                 _ ->
                     if List.member name [ "base", "basefont", "bgsound", "link", "meta" ] then

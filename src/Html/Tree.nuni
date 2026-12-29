@@ -232,8 +232,8 @@ run source at state =
 withoutLine : Token -> Token
 withoutLine token =
     case token of
-        Text text ->
-            Text (if String.startsWith "\n" text then String.dropLeft 1 text else text)
+        Text ("\n" ++ text) ->
+            Text text
 
         _ ->
             token
@@ -1271,22 +1271,13 @@ resetFrom i state =
 
             else
                 case open.name of
-                    "td" ->
-                        if isLast then up () else to InCell
-
-                    "th" ->
+                    "td" | "th" ->
                         if isLast then up () else to InCell
 
                     "tr" ->
                         to InRow
 
-                    "tbody" ->
-                        to InTableBody
-
-                    "thead" ->
-                        to InTableBody
-
-                    "tfoot" ->
+                    "tbody" | "thead" | "tfoot" ->
                         to InTableBody
 
                     "caption" ->
@@ -1384,10 +1375,7 @@ initial token state =
 isComment : Token -> Bool
 isComment token =
     case token of
-        Comment _ ->
-            True
-
-        Instruction _ _ ->
+        Comment _ | Instruction _ _ ->
             True
 
         _ ->
@@ -2240,13 +2228,7 @@ inTable token state =
                     else
                         state
 
-                "style" ->
-                    inHead token state
-
-                "script" ->
-                    inHead token state
-
-                "template" ->
+                "style" | "script" | "template" ->
                     inHead token state
 
                 "input" ->
